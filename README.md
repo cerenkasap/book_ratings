@@ -1,116 +1,118 @@
-# Predict Book Ratings 📚: Project Overview
+# Predicting Goodreads book ratings
 
-Created a tool that can estimate the book ratings **(Mean Absolute Error - 0.21)** to help bibliophiles to predict the average book ratings when it comes to picking the next book to read.
+[![tests](https://github.com/cerenkasap/book_ratings/actions/workflows/tests.yml/badge.svg)](https://github.com/cerenkasap/book_ratings/actions/workflows/tests.yml)
 
-Pulled over **11123 books** from Kaggle using pandas and opendatasets libraries in python.
+How well can you guess a book's average Goodreads rating from what is printed on it: title, author, publisher, language, length and year?
 
-Applied **Linear Regression** and **Random Forest Regression** and optimized using **RandomGridSearchCV** to find the best model.
+**Better than a constant guess, mostly when the author is already known.** On 2,096 held-out editions, the model's mean absolute error is **0.169 stars**, against 0.214 for always predicting the median (21% lower, R² 0.32).
 
-Built a client-facing API using **flask.**
+![Error on held-out books](reports/figures/held_out_error.png)
 
-### Code Used
+## Results
 
-Python version: *Python 3.7.11* 
+| Held-out books | Rows | Median guess (MAE) | Model (MAE) | Model R² |
+|---|---:|---:|---:|---:|
+| All | 2,096 | 0.214 | **0.169** | 0.32 |
+| Author also in training data | 1,507 | 0.207 | **0.147** | 0.45 |
+| New author | 589 | 0.234 | **0.224** | 0.07 |
 
-Packages: *pandas, opendatasets, seaborn, matplotlib, numpy, nltk, wordcloud, pickle, flask, json*
+The 95% interval for the overall improvement is 0.039 to 0.051 stars. For an author the model has not seen, it is barely better than guessing. The API reports which case applies.
 
-For Web Framework Requirements: *pip install -r requirements.txt*
+Models were compared by 5-fold cross-validation on the training set:
 
+| Model | MAE | R² |
+|---|---:|---:|
+| Always predict the median | 0.215 | 0.00 |
+| Author average | 0.188 | 0.19 |
+| Ridge (metadata + title words) | 0.183 | 0.24 |
+| Gradient boosting (metadata) | 0.178 | 0.27 |
+| **Blend of ridge and boosting** | **0.174** | **0.31** |
 
-### Resources Used
+All numbers come from [`reports/metrics.json`](reports/metrics.json).
 
-[The dataset from Kaggle](https://www.kaggle.com/jealousleopard/goodreadsbooks)
+## How it works
 
-[How to download Kaggle datasets to Jupyter notebook guide](https://www.analyticsvidhya.com/blog/2021/04/how-to-download-kaggle-datasets-using-jupyter-notebook/)
+```mermaid
+flowchart TD
+    raw["data/books.csv<br/>11,127 editions"] --> clean["Clean: repair broken rows,<br/>drop unrated and rarely rated books"]
+    clean --> features["Features: first author, series,<br/>volume, language, length, year"]
 
-[Language code table](https://iso639-3.sil.org/code_tables/639/data)
+    features --> split{"80/20 split,<br/>editions kept together"}
+    split -->|train| cv["Compare 5 models<br/>with cross-validation"]
+    split -->|held out| test["Score the best model once<br/>against the baseline"]
+    cv --> test
+    test --> report["reports/<br/>metrics and charts"]
 
-[Flask productionization](https://towardsdatascience.com/productionize-a-machine-learning-model-with-flask-and-heroku-8201260503d2)
+    features -->|all clean rows| final["Train the final blend:<br/>ridge + gradient boosting"]
+    cv -.->|chosen model| final
+    final --> saved["models/model.joblib"]
+    saved --> api["Flask API<br/>POST /predict"]
+    book(["Book details as JSON"]) --> api
+    api --> answer(["Predicted rating, and whether<br/>the author is known"])
+```
 
-[Instructions for Git LFS](https://git-lfs.github.com)
+## What changed since the 2022 version
 
-[Cheatsheet for Markdown](https://github.com/adam-p/markdown-here/wiki/Markdown-Cheatsheet)
+The first version of this project reported a random forest with an MAE of 0.21. Going back to it, I found that:
 
+- **There was no baseline.** Always predicting the median scored 0.225 on the same test set, so 0.21 was a small gain. Test R² was -0.02, against 0.89 on training data.
+- **Missing ratings were treated as scores.** 25 books show a rating of 0.00 because nobody has rated them. Books with a handful of ratings are nearly as unreliable. Scoring the same kind of forest only on books with at least 10 ratings raises its R² from -0.02 to 0.15.
+- **Text was encoded as arbitrary numbers.** Authors, titles and publishers became alphabetical IDs, and the book ID was a feature too.
+- **Rows were lost.** Four rows with a comma in the author name were skipped, and 217 books of 1,000 pages or more were dropped as outliers. They are now kept.
 
-## Data Collection
-Used Kaggle to pull the datasets 11123 books with 12 columns:
-* bookID              
-* title                
-* authors             
-* average_rating      
-* isbn                
-* isbn13              
-* language_code      
-* num_pages         
-* ratings_count      
-* text_reviews_count  
-* publication_date    
-* publisher 
+The original notebooks are in [`notebooks/2022`](notebooks/2022), as they were run. Their file paths point to the old layout.
 
+## Design choices
 
-## Data Cleaning
+- **Editions stay together.** The data has several editions of many books. All editions of a book go to the same side of the split. A random split gives a more flattering error (0.168 against 0.174 in cross-validation).
+- **No popularity features.** Rating and review counts would improve the MAE slightly (0.170 against 0.174). They are left out because anyone who can see the counts can also see the rating.
+- **Cross-fitted target encoding.** Authors, publishers and series are encoded by their average rating, and a training row never contributes to its own encoding.
+- **At least 10 ratings.** This leaves 10,452 of 11,127 rows. With every rated book included, the cross-validated MAE is 0.179, against 0.223 for the median.
 
-After pulling the data, I cleaned up the dataset to be ready to use for the model. The changes were made follows:
+## Limits
 
-* Pulled years from publication_date column and created publication_year column.
-* Calculated age of each book by substracting the publication year by 2022 (the current year we are in).
-* Dropped ISBN column since we have the isbn13 column.
-* Changed language codes with their full name and merged English-based ones (e.g. en-ca, en-us, etc.) to English.
+- Predictions stay close to 4 stars, as most ratings do. The model misses books that readers disliked.
+- An average rating says how a book's own readers scored it. It is not a personal recommendation.
+- Editions are matched by title and first author, so some, such as translations, will be missed.
 
+## Run it
 
-## Exploratory Data Analysis
+Needs Python 3.12 or newer.
 
-Visualized the cleaned data to see the trends and correlation between attributes and check if there is any outliers.
+```bash
+pip install -r requirements-dev.txt
+python -m book_ratings.evaluate   # rebuild the metrics and charts
+python -m book_ratings.train      # save the model for the API
+flask --app book_ratings.app run
+```
 
-* Created *Bar graphs, Box plots, Scatter plot, and Heat map * for **numerical** variables.
-![alt text](https://github.com/cerenkasap/book_ratings/blob/master/images/ratings.png "Number of books each rating received")
-![alt text](https://github.com/cerenkasap/book_ratings/blob/master/images/num_pages.png "Number of Pages")
-![alt text](https://github.com/cerenkasap/book_ratings/blob/master/images/coef.png "Heat map for numerical variables ")
+```bash
+curl -X POST localhost:5000/predict -H "Content-Type: application/json" -d '{
+  "title": "The Fellowship of the Ring (The Lord of the Rings  #1)",
+  "authors": "J.R.R. Tolkien",
+  "publisher": "Houghton Mifflin Harcourt",
+  "language_code": "eng",
+  "num_pages": 398,
+  "publication_year": 2003
+}'
+```
 
-* Created *Pie Chart and WordCloud* for **categorical** variables.
-![alt text](https://github.com/cerenkasap/book_ratings/blob/master/images/languages_piechart.png "Pie chart for languagues")
-![alt text](https://github.com/cerenkasap/book_ratings/blob/master/images/wordcloud.png "Word Cloud for authors")
-## Model Building
+```json
+{"author_in_training_data": true, "predicted_rating": 4.36, "typical_rating": 3.96}
+```
 
-Categorical variables were transformed: 
-* **language** variable transformed to a dummy variable.
-* **authors, title, and publisher** variables were encoded.
+The saved model is trained on every clean row, this book included, so the example shows the format and not the accuracy.
 
-Data were split into **train (80%)** and **test (20%)** sets.
+Run the tests with `pytest`.
 
-I used two models *(Linear Regression and Random Forest Regression)* to predict book ratings and evaluated them by using *MAE (Mean Absolute Error)*.
+## Layout
 
-![alt text](https://github.com/cerenkasap/book_ratings/blob/master/images/Linear_Reg_Model.png "Linear Regression Model")
-![alt text](https://github.com/cerenkasap/book_ratings/blob/master/images/Linear_Reg.png "Linear Regression Model")
+| Path | Contents |
+|---|---|
+| `book_ratings/data.py` | Loading, cleaning and features |
+| `book_ratings/models.py` | Baselines and candidate models |
+| `book_ratings/evaluate.py` | Model selection, held-out test, charts |
+| `book_ratings/train.py`, `app.py` | Final model and Flask API |
+| `data/books.csv` | [Goodreads-books dataset from Kaggle](https://www.kaggle.com/jealousleopard/goodreadsbooks) |
 
-![alt text](https://github.com/cerenkasap/book_ratings/blob/master/images/Random_Forest_Model.png "Random Forest Regression Model")
-![alt text](https://github.com/cerenkasap/book_ratings/blob/master/images/Random_Forest.png "Random Forest Regression Model")
-
-## Model Performance Evaluation
-The Random Forest Regression model performed better than the Linear Regression model in this project.
-
-|Linear Regression |Train  |Test |                      
-| -------------    |:-----:| ---:|                      
-|MSE               |0.122  |0.098|
-|R^2               |0.042  |0.008|
-|MAE               |0.228  |0.223|
-|RMSE              |0.350  |0.313|
-
-|Random Forest Regression |Train  |Test  |
-| -------------           |:-----:| ----:|
-|MSE                      |0.014  |0.101 |
-|R^2                      |0.888  |-0.019|
-|MAE                      |0.079  |0.210 |
-|RMSE                     |0.120  |0.318 |
-
-
-## Productionization
-The flask API endpoint was built and hosted on a local server (web), it takes in a request and predicts a book rating. 
-
-### Notes
-My model was over 100 MB which GitHub doesn't support any file over 100MB. 
-I tried [this method](https://stackoverflow.com/a/70765999) and it worked for me, attaching for future reference.
-
-Thanks :) 
-
-
+The code is under the [MIT license](LICENSE). The data belongs to its source; see the Kaggle page for its terms.

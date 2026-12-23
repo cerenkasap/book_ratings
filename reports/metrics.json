@@ -1,0 +1,113 @@
+{
+  "rows": {
+    "train": 8356,
+    "test": 2096,
+    "books": 9494
+  },
+  "cross_validation_on_train": {
+    "Always predict the median": {
+      "mae": 0.2154,
+      "rmse": 0.2766,
+      "r2": -0.0026
+    },
+    "Author average": {
+      "mae": 0.1884,
+      "rmse": 0.2484,
+      "r2": 0.1916
+    },
+    "Ridge (metadata + title words)": {
+      "mae": 0.1827,
+      "rmse": 0.2405,
+      "r2": 0.2424
+    },
+    "Gradient boosting (metadata)": {
+      "mae": 0.1775,
+      "rmse": 0.2358,
+      "r2": 0.2718
+    },
+    "Blend of ridge and boosting": {
+      "mae": 0.1736,
+      "rmse": 0.2298,
+      "r2": 0.3084
+    }
+  },
+  "chosen": "Blend of ridge and boosting",
+  "held_out": {
+    "Always predict the median": {
+      "mae": 0.2141,
+      "rmse": 0.2738,
+      "r2": -0.0015
+    },
+    "2022 recipe (random forest)": {
+      "mae": 0.192,
+      "rmse": 0.2505,
+      "r2": 0.1619
+    },
+    "Blend of ridge and boosting": {
+      "mae": 0.169,
+      "rmse": 0.2249,
+      "r2": 0.324
+    }
+  },
+  "held_out_mae_improvement_95ci": [
+    0.0393,
+    0.0511
+  ],
+  "held_out_by_author": {
+    "author in training data": {
+      "rows": 1507,
+      "median": {
+        "mae": 0.2065,
+        "rmse": 0.2628,
+        "r2": -0.0002
+      },
+      "chosen": {
+        "mae": 0.1474,
+        "rmse": 0.1949,
+        "r2": 0.4496
+      }
+    },
+    "new author": {
+      "rows": 589,
+      "median": {
+        "mae": 0.2336,
+        "rmse": 0.3002,
+        "r2": -0.0091
+      },
+      "chosen": {
+        "mae": 0.2244,
+        "rmse": 0.2879,
+        "r2": 0.0722
+      }
+    }
+  },
+  "checks_on_train": {
+    "random split, editions leak": {
+      "mae": 0.1684,
+      "rmse": 0.2241,
+      "r2": 0.3418
+    },
+    "split by author": {
+      "mae": 0.2021,
+      "rmse": 0.2587,
+      "r2": 0.1228
+    },
+    "blend plus rating and review counts": {
+      "mae": 0.1698,
+      "rmse": 0.2242,
+      "r2": 0.3413
+    }
+  },
+  "cv_including_books_with_1_to_9_ratings": {
+    "median": {
+      "mae": 0.2233,
+      "rmse": 0.2954,
+      "r2": -0.0033
+    },
+    "chosen": {
+      "mae": 0.1794,
+      "rmse": 0.2494,
+      "r2": 0.2849
+    }
+  }
+}
