@@ -30,6 +30,27 @@ Models were compared by 5-fold cross-validation on the training set:
 
 All numbers come from [`reports/metrics.json`](reports/metrics.json).
 
+## How it works
+
+```mermaid
+flowchart TD
+    raw["data/books.csv<br/>11,127 editions"] --> clean["Clean: repair broken rows,<br/>drop unrated and rarely rated books"]
+    clean --> features["Features: first author, series,<br/>volume, language, length, year"]
+
+    features --> split{"80/20 split,<br/>editions kept together"}
+    split -->|train| cv["Compare 5 models<br/>with cross-validation"]
+    split -->|held out| test["Score the best model once<br/>against the baseline"]
+    cv --> test
+    test --> report["reports/<br/>metrics and charts"]
+
+    features -->|all clean rows| final["Train the final blend:<br/>ridge + gradient boosting"]
+    cv -.->|chosen model| final
+    final --> saved["models/model.joblib"]
+    saved --> api["Flask API<br/>POST /predict"]
+    book(["Book details as JSON"]) --> api
+    api --> answer(["Predicted rating, and whether<br/>the author is known"])
+```
+
 ## What changed since the 2022 version
 
 The first version of this project reported a random forest with an MAE of 0.21. Going back to it, I found that:
