@@ -1,0 +1,40 @@
+name: Release model
+
+# Retrain when the data, code or dependencies change on master, or on request.
+on:
+  push:
+    branches: [master]
+    paths: ["data/**", "book_ratings/**", "requirements-api.txt", "Dockerfile"]
+  workflow_dispatch:
+
+concurrency: release-model
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      IMAGE: ghcr.io/${{ github.repository }}
+      VERSION: model-v${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v6
+      # One builder with a shared cache, so the image that is pushed holds the model that was checked.
+      - run: docker buildx create --use
+      - name: Train, test and compare with the released model
+        run: scripts/build_and_check.sh "$IMAGE:$VERSION" "$VERSION"
+      - name: Publish the image
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker buildx build --push --platform linux/amd64,linux/arm64 \
+            --label org.opencontainers.image.source="https://github.com/${{ github.repository }}" \
+            --build-arg MODEL_VERSION="$VERSION" -t "$IMAGE:$VERSION" -t "$IMAGE:latest" .
+      - name: Publish the model files
+        run: |
+          jq -r '"Average error \(.held_out.model.mae) stars on \(.held_out.rows) held-out books, against \(.held_out.median.mae) for always guessing the median.\n\nFor authors the model has not seen: \(.held_out_by_author.new_author.model.mae) against \(.held_out_by_author.new_author.median.mae).\n\nImage: `\(env.IMAGE):\(env.VERSION)`\n\nTraining data SHA-256: `\(.data_sha256)`"' \
+            image-models/metrics.json > notes.md
+          gh release create "$VERSION" image-models/* \
+            --target "$GITHUB_SHA" --title "$VERSION" --notes-file notes.md

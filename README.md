@@ -4,6 +4,10 @@
 
 How well can you guess a book's average Goodreads rating from what is printed on it: title, author, publisher, language, length and year?
 
+The demo lets you guess a book's rating and see if you beat the model.
+
+![Guessing a book's rating in the demo](docs/demo.gif)
+
 **Better than a constant guess, mostly when the author is already known.** On 2,096 held-out editions, the model's mean absolute error is **0.169 stars**, against 0.214 for always predicting the median (21% lower, R² 0.32).
 
 ![Error on held-out books](reports/figures/held_out_error.png)
@@ -41,15 +45,36 @@ flowchart TD
     split -->|train| cv["Compare 5 models<br/>with cross-validation"]
     split -->|held out| test["Score the best model once<br/>against the baseline"]
     cv --> test
-    test --> report["reports/<br/>metrics and charts"]
-
-    features -->|all clean rows| final["Train the final blend:<br/>ridge + gradient boosting"]
+    test --> gate{"Quality gate"}
+    gate -->|worse| stop["Stop: keep the<br/>released model"]
+    gate -->|passes| release[("Versioned release:<br/>model, metrics, Docker image")]
+    release -.->|error to beat, data profile| gate
+    features -->|all clean rows| final["Fit the final blend:<br/>ridge + gradient boosting"]
     cv -.->|chosen model| final
-    final --> saved["models/model.joblib"]
-    saved --> api["Flask API<br/>POST /predict"]
-    book(["Book details as JSON"]) --> api
-    api --> answer(["Predicted rating, and whether<br/>the author is known"])
+    final --> gate
+    release --> api["Flask app:<br/>demo page and POST /predict"]
+    api --> live["Live metrics<br/>GET /metrics"]
 ```
+
+## MLOps
+
+| Need | How it works here |
+|---|---|
+| Retraining | [`release-model.yml`](.github/workflows/release-model.yml) retrains when data, code or dependencies change on `master`, or on request |
+| Quality gate | [`gate.py`](book_ratings/gate.py) stops the release if the error is not at least 15% below the median guess, if new authors do worse than the median guess, or if the error rises clearly above the released model's |
+| Versioning | Each [release](https://github.com/cerenkasap/book_ratings/releases) holds the model, its metrics, its data profile and the hash of its data, with a matching Docker image for Intel and ARM |
+| Rollback | `deploy/deploy.sh DOMAIN model-v3` runs an earlier version. `GET /health` shows which one is live |
+| Data drift | [`drift.py`](book_ratings/drift.py) compares new books with the training data. It also estimates the error to expect from the share of known authors, because that matters most here |
+| Live monitoring | `GET /metrics` reports request times, predicted ratings and how many authors were new, in the Prometheus format |
+
+Pull requests run the same build, gate and drift check, so a worse model is caught before it is merged.
+
+**Choices and limits**
+
+- The gate allows the error to rise by 0.006 stars, about two standard errors on this test set, so noise alone rarely blocks a release.
+- If the data changes, the held-out books change too, so the comparison with the released model is only approximate.
+- A new release is not deployed automatically, and nothing collects the live metrics yet.
+- The demo's 48 books are a random sample of popular held-out books. Their predictions come from the model fitted without them. The released model is then fitted on every clean row.
 
 ## What changed since the 2022 version
 
@@ -82,8 +107,10 @@ Needs Python 3.12 or newer.
 ```bash
 pip install -r requirements-dev.txt
 python -m book_ratings.evaluate   # rebuild the metrics and charts
-python -m book_ratings.train      # save the model for the API
-flask --app book_ratings.app run
+python -m book_ratings.train      # test and save the model
+python -m book_ratings.gate       # check it against the release limits
+python -m book_ratings.drift      # compare a CSV with its training data
+flask --app book_ratings.app run  # demo at localhost:5000
 ```
 
 ```bash
@@ -98,12 +125,14 @@ curl -X POST localhost:5000/predict -H "Content-Type: application/json" -d '{
 ```
 
 ```json
-{"author_in_training_data": true, "predicted_rating": 4.36, "typical_rating": 3.96}
+{"author_in_training_data": true, "predicted_rating": 4.36, "typical_error": 0.1474, "typical_rating": 3.96}
 ```
 
 The saved model is trained on every clean row, this book included, so the example shows the format and not the accuracy.
 
-Run the tests with `pytest`.
+To use Docker, run `docker build -t book-ratings .` and then `docker run -p 8000:8000 book-ratings`. The image trains the model while it builds.
+
+[`deploy/deploy.sh`](deploy/deploy.sh) puts a release online on a server that already runs [Book Finder](https://github.com/cerenkasap/book-finder), sharing its HTTPS proxy. Run the tests with `pytest`.
 
 ## Layout
 
@@ -112,7 +141,9 @@ Run the tests with `pytest`.
 | `book_ratings/data.py` | Loading, cleaning and features |
 | `book_ratings/models.py` | Baselines and candidate models |
 | `book_ratings/evaluate.py` | Model selection, held-out test, charts |
-| `book_ratings/train.py`, `app.py` | Final model and Flask API |
+| `book_ratings/train.py`, `gate.py`, `drift.py` | Final model, release gate and drift check |
+| `book_ratings/app.py`, `static/` | Flask API and demo page |
+| `scripts/`, `deploy/` | Image build and check, and server setup |
 | `data/books.csv` | [Goodreads-books dataset from Kaggle](https://www.kaggle.com/jealousleopard/goodreadsbooks) |
 
 The code is under the [MIT license](LICENSE). The data belongs to its source; see the Kaggle page for its terms.

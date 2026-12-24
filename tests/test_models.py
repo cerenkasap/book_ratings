@@ -2,8 +2,8 @@ import pytest
 from sklearn.metrics import mean_absolute_error
 
 from book_ratings.data import load_books
-from book_ratings.evaluate import split
 from book_ratings.models import ACTIVITY, baseline, blend
+from book_ratings.splits import split
 
 
 @pytest.fixture(scope="module")

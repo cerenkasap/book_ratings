@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beat the model: guess the book's rating</title>
+<meta name="description" content="Guess a book's Goodreads rating from its cover details, then see if you beat a machine learning model.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Beat the model: guess the book's rating">
+<meta property="og:description" content="Guess a book's Goodreads rating from its cover details, then see if you beat a machine learning model.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⭐</text></svg>">
+<link rel="stylesheet" href="/static/demo.css">
+</head>
+<body>
+<nav class="topbar">
+  <a class="pill blue caps" href="https://github.com/cerenkasap/book_ratings">Code on GitHub</a>
+</nav>
+
+<main>
+  <header class="hero">
+    <div class="caps">A machine learning demo</div>
+    <h1>Can you beat the model?</h1>
+    <p class="lead">Pick a book and guess its average Goodreads rating. The model made its guess from the
+      same details you see, and had never seen these books.</p>
+    <div class="score" id="score" role="status" hidden>
+      <div><b id="score-you">0</b><span class="caps">You</span></div>
+      <div><b id="score-model">0</b><span class="caps">Model</span></div>
+    </div>
+    <p class="status" id="status"></p>
+    <div class="chips caps" id="filters" role="group" aria-label="Filter books">
+      <button class="chip" type="button" data-filter="all" aria-pressed="true">All books</button>
+      <button class="chip" type="button" data-filter="known" aria-pressed="false">Authors it knows</button>
+      <button class="chip" type="button" data-filter="new" aria-pressed="false">Authors new to it</button>
+    </div>
+  </header>
+
+  <section class="shelf" aria-label="Books to guess">
+    <div class="row" id="row"></div>
+    <div class="ledge"></div>
+  </section>
+  <p class="hint" id="hint">Click a spine to guess. Drag or scroll sideways to browse.</p>
+
+  <section class="block" aria-labelledby="try-title">
+    <h2 id="try-title">Try any book</h2>
+    <p class="sub">Type what is printed on the book. Change the author to see how much the model leans on it.</p>
+    <div class="panel two">
+      <form id="try" class="form">
+        <label>Title <input name="title" required maxlength="300" value="The Fellowship of the Ring (The Lord of the Rings #1)"></label>
+        <label>Author <input name="authors" required maxlength="300" list="authors" autocomplete="off" value="J.R.R. Tolkien"></label>
+        <datalist id="authors"></datalist>
+        <label>Publisher <input name="publisher" required maxlength="300" value="Houghton Mifflin Harcourt"></label>
+        <div class="trio">
+          <label>Language
+            <select name="language_code">
+              <option value="eng">English</option><option value="spa">Spanish</option>
+              <option value="fre">French</option><option value="ger">German</option>
+              <option value="jpn">Japanese</option>
+            </select></label>
+          <label>Pages <input name="num_pages" type="number" required min="1" max="10000" value="398"></label>
+          <label>Year <input name="publication_year" type="number" required min="1000" max="2100" value="2003"></label>
+        </div>
+        <div class="actions">
+          <button class="pill ghost caps" type="button" id="swap">Use an unknown author</button>
+          <button class="pill mint caps" type="submit" id="go">Predict</button>
+        </div>
+      </form>
+      <div class="result" id="result" aria-live="polite">
+        <div class="caps muted">Predicted rating</div>
+        <div class="big" id="r-rating">–</div>
+        <div class="stars" id="r-stars" aria-hidden="true"><span>★★★★★</span><span class="on" id="r-fill">★★★★★</span></div>
+        <p id="r-note" class="note"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="limit-title">
+    <h2 id="limit-title">Where it works, and where it doesn't</h2>
+    <p class="sub" id="limit-sub"></p>
+    <div class="panel">
+      <div class="caps muted">Average error in stars, lower is better</div>
+      <div id="bars"></div>
+      <div class="legend"><span><i class="k-model"></i>Model</span><span><i class="k-median"></i>Always guessing the median rating</span></div>
+    </div>
+  </section>
+</main>
+
+<footer class="site">
+  <span id="version"></span>
+  Data: <a href="https://www.kaggle.com/jealousleopard/goodreadsbooks">Goodreads-books on Kaggle</a>.
+  Not affiliated with Goodreads.
+</footer>
+
+<dialog id="dlg" aria-labelledby="d-title">
+  <div class="dlg">
+    <h2 id="d-title"></h2>
+    <div class="caps muted" id="d-author"></div>
+    <div class="meta" id="d-meta"></div>
+    <form id="guess">
+      <label for="g">Your guess: <output id="g-out" for="g">4.00</output> stars</label>
+      <input id="g" type="range" min="2.5" max="5" step="0.01" value="4">
+      <div class="ends"><span>2.5</span><span>5</span></div>
+      <div class="actions">
+        <button class="pill ghost caps" type="button" data-close>Close</button>
+        <button class="pill mint caps" type="submit">Lock it in</button>
+      </div>
+    </form>
+    <div id="reveal" hidden>
+      <p class="verdict" id="verdict" role="status"></p>
+      <div class="scale" id="scale" aria-hidden="true">
+        <i class="pin actual" id="p-actual"></i><i class="pin model" id="p-model"></i><i class="pin you" id="p-you"></i>
+      </div>
+      <div class="ends"><span>2.5</span><span>5</span></div>
+      <table>
+        <thead><tr><th></th><th>Rating</th><th>Off by</th></tr></thead>
+        <tbody>
+          <tr><th><i class="k-actual"></i>Goodreads readers</th><td id="t-actual"></td><td></td></tr>
+          <tr><th><i class="k-model"></i>Model</th><td id="t-model"></td><td id="t-model-off"></td></tr>
+          <tr><th><i class="k-you"></i>You</th><td id="t-you"></td><td id="t-you-off"></td></tr>
+        </tbody>
+      </table>
+      <p class="note" id="d-note"></p>
+      <div class="actions">
+        <button class="pill ghost caps" type="button" data-close>Close</button>
+        <button class="pill mint caps" type="button" id="next">Next book</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<script src="/static/demo.js"></script>
+</body>
+</html>
