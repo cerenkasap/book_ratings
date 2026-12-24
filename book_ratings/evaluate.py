@@ -12,30 +12,14 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 from sklearn.ensemble import RandomForestRegressor
-from sklearn.metrics import mean_absolute_error, r2_score, root_mean_squared_error
-from sklearn.model_selection import GroupKFold, GroupShuffleSplit, KFold, cross_val_predict
+from sklearn.model_selection import GroupKFold, KFold, cross_val_predict
 from sklearn.preprocessing import LabelEncoder
 
 from .data import load_books
 from .models import ACTIVITY, CANDIDATES, baseline, blend
+from .splits import SEED, scores, split
 
 REPORTS = Path(__file__).resolve().parent.parent / "reports"
-SEED = 0
-
-
-def scores(y, pred):
-    return {
-        "mae": round(float(mean_absolute_error(y, pred)), 4),
-        "rmse": round(float(root_mean_squared_error(y, pred)), 4),
-        "r2": round(float(r2_score(y, pred)), 4),
-    }
-
-
-def split(df):
-    """80/20 split that keeps all editions of a book on the same side."""
-    splitter = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=SEED)
-    train, test = next(splitter.split(df, groups=df["work_id"]))
-    return df.iloc[train].reset_index(drop=True), df.iloc[test].reset_index(drop=True)
 
 
 def cv_scores(model, df, cv, groups=None):

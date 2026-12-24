@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 
 from book_ratings.data import load_books, read_raw
-from book_ratings.evaluate import split
+from book_ratings.splits import split
 
 
 @pytest.fixture(scope="module")

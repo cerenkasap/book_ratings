@@ -40,9 +40,7 @@ def add_features(df):
     df["first_author"] = df["authors"].str.split("/").str[0].str.split().str.join(" ")
     df["n_contributors"] = df["authors"].str.count("/") + 1
     # "Title (Series Name  #3)" -> series "Series Name", volume 3
-    df["series"] = (
-        df["title"].str.extract(r"\(([^()#]*?),?\s*#")[0].fillna("none").str.strip()
-    )
+    df["series"] = df["title"].str.extract(r"\(([^()#]*?),?\s*#")[0].fillna("none").str.strip()
     volume = pd.to_numeric(df["title"].str.extract(r"#(\d+)")[0])
     df["volume"] = volume.fillna(0).clip(upper=50)
     df["language"] = df["language_code"].str.lower().replace(ENGLISH_CODES)
